@@ -2,243 +2,143 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Run **two Claude accounts simultaneously on macOS** — personal and work — with no logging out and no conflicts. `claude-clone.sh` clones Claude Desktop into a second, fully independent app with its own **name**, **Dock icon**, **notifications**, and **isolated config directory**. Both apps run at the same time, each signed into a different Anthropic account.
+> A fork of [MelkonTech/two-claude-accounts-mac](https://github.com/MelkonTech/two-claude-accounts-mac) by [Melkon Hovhannisyan](https://melkon.tech), who wrote the original tool and a [full write-up](https://melkon.tech/blog/two-claude-accounts-mac). This fork fixes a crash at launch, keeps custom icons across updates, and adds a black icon.
 
-> 📖 Full write-up and every gotcha explained:
-> **[Two Claude Accounts on One Mac — melkon.tech](https://melkon.tech/blog/two-claude-accounts-mac)**
-
----
-
-## The problem
-
-Claude Desktop has no account switcher. Claude Code (the CLI) keeps all of its state — auth tokens, session history, memory files, MCP configs, permissions — in a single `~/.claude` directory. Switching accounts means running `/login`, which wipes the previous session. Most guides stop at an environment-variable alias and never solve the desktop app problem.
-
-## The solution
-
-A macOS `.app` is just a folder. Its identity lives in `Contents/Info.plist`. Duplicate Claude, give the copy a unique `CFBundleIdentifier` (the step every other guide misses — without it macOS merges both apps into one Dock slot and routes logins to whichever opened last), wrap its executable so `--user-data-dir` is injected on every open, re-sign ad-hoc, and you have two fully independent Claude installs.
-
----
+`claude-clone.sh` copies Claude Desktop into a second app with its own name, Dock icon, notifications and login. Both apps run at the same time, each signed in to a different account. The original app is not modified.
 
 ## Requirements
 
-- macOS 12 Monterey or later
-- [Claude Desktop](https://claude.ai/download) installed at `/Applications/Claude.app`
-- Xcode Command Line Tools (`xcode-select --install`) — needed for `codesign`
-- Two Anthropic accounts
+- macOS, with [Claude Desktop](https://claude.ai/download) at `/Applications/Claude.app` (or pass `--source`)
+- Two Claude accounts
 
----
+The tools the script uses, including `codesign`, come with macOS.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/MelkonTech/two-claude-accounts-mac.git
+git clone https://github.com/BHunter2889/two-claude-accounts-mac.git
 cd two-claude-accounts-mac
-chmod +x claude-clone.sh
-
-# Create a branded, isolated "Claude Work" app
 ./claude-clone.sh --name "Claude Work"
-```
-
-After the script finishes, open the new app from Finder, Spotlight, or the Dock — `--user-data-dir` is embedded in the launcher wrapper so you never need to pass it manually:
-
-```bash
 open "/Applications/Claude Work.app"
 ```
 
-Optional: add a custom icon:
+Quit the original Claude while you sign in to the new app (see [Troubleshooting](#troubleshooting)). After that, open either one from Finder, Spotlight or the Dock.
 
-```bash
-./claude-clone.sh --name "Claude Work" --icon ~/Pictures/work-icon.icns
-```
+For more accounts, run the script again with a different `--name`.
 
-Prefer the terminal only? Add a `CLAUDE_CONFIG_DIR` alias instead:
+## Updating a clone
 
-```bash
-./claude-clone.sh --cli claude-work
-# Open a new terminal → run `claude-work` → /login with the other account
-```
-
----
-
-## What the script does
-
-1. Copies `/Applications/Claude.app` → `/Applications/<name>.app`
-2. Rewrites `CFBundleName`, `CFBundleDisplayName`, `CFBundleIdentifier` in `Info.plist`
-3. Swaps in your `.icns` icon (optional; handles the asset-catalog edge case)
-4. **Wraps the executable** — replaces the real binary with a shell script that always passes `--user-data-dir` on launch (this is what makes Finder/Dock/Spotlight work without flags; the original binary is preserved as `<exe>.real`)
-5. Re-signs the bundle ad-hoc (`codesign --force --deep --sign -`)
-6. Refreshes the Launch Services and icon caches, restarts Dock and Finder
-
----
-
-## Options
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--name NAME` | — | Name of the new app, e.g. `"Claude Work"` (**required**) |
-| `--icon PATH` | none | Custom `.icns` icon |
-| `--data-dir PATH` | `~/Library/Application Support/<Name>` | Config directory for the new app |
-| `--source PATH` | `/Applications/Claude.app` | Source app to clone from |
-| `--update` | off | Replace an existing copy (use after each Claude release) |
-| `--no-wrap` | off | Skip the launcher wrapper; print the `open --args` command instead |
-| `--cli ALIAS` | — | Add a `CLAUDE_CONFIG_DIR` shell alias only (no app cloning) |
-| `--list` | — | List all cloned Claude apps in `/Applications` |
-| `--remove NAME` | — | Remove a cloned app by name (prompts for confirmation) |
-| `-h, --help` | — | Show usage |
-
----
-
-## Shell aliases for the terminal (Claude Code)
-
-Each alias points to a separate `CLAUDE_CONFIG_DIR` so credentials, history, and memory files stay completely separate:
-
-```zsh
-alias claude-personal='CLAUDE_CONFIG_DIR=~/.claude-personal claude'
-alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
-```
-
-Add them to `~/.zshrc` (or `~/.bashrc`), then reload:
-
-```bash
-source ~/.zshrc
-```
-
-The first time you run `claude-work`, type `/login` to authenticate with the work account. After that, both aliases run in parallel in separate terminal tabs.
-
----
-
-## Checking which account is active
-
-Run `/status` inside the CLI — it shows the logged-in email and plan. Or read it directly without opening Claude:
-
-```bash
-# Personal (default)
-python3 -c "import json,os; print(json.load(open(os.path.expanduser('~/.claude/.claude.json')))['oauthAccount']['emailAddress'])"
-
-# Work alias
-python3 -c "import json,os; print(json.load(open(os.path.expanduser('~/.claude-work/.claude.json')))['oauthAccount']['emailAddress'])"
-```
-
-If the config directory exists but the email is empty, that account has not run `/login` yet.
-
----
-
-## Billing gotcha: ANTHROPIC_API_KEY overrides everything
-
-`CLAUDE_CONFIG_DIR` isolates which subscription you log into. But one environment variable can silently bypass it: `ANTHROPIC_API_KEY`.
-
-If `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`, or Bedrock/Vertex equivalents) is set in your shell, the CLI bills against that API key and ignores your subscription login entirely. You can be logged in to a Max account and still be charged per-token without noticing.
-
-Check before you start:
-
-```bash
-echo "API key set? ${ANTHROPIC_API_KEY:+YES}"
-```
-
-If it prints `YES` and you want subscription billing, unset it for the session:
-
-```bash
-unset ANTHROPIC_API_KEY
-```
-
-Confirm the active billing mode by checking `billingType` in the config JSON. A value of `stripe_subscription` means the subscription is active.
-
----
-
-## What stays separate
-
-Each app and CLI alias keeps its own:
-
-- Auth tokens and account session
-- History and memory files
-- Project notes and CLAUDE.md files
-- MCP server configurations
-- Claude Code permissions, tasks, and hooks
-
-The only shared resource is the Claude Code **binary** (`~/.local/bin/claude`). Both accounts use the same version of the tool; only the data directories differ.
-
----
-
-## Gotchas
-
-**Code signing** — If the renamed app refuses to open or Gatekeeper blocks it, you either skipped or ran the `codesign` step before the wrapper was in place. Run it again after every edit to the bundle.
-
-**Icon won't change** — Newer Electron builds reference the icon via an asset catalog (`Assets.car`) using the `CFBundleIconName` key, not a loose `.icns`. The script forces the loose-file path and deletes `CFBundleIconName`. If the icon still won't change, flush the icon cache manually:
-
-```bash
-sudo find /private/var/folders -name "com.apple.iconservices" -exec rm -rf {} + 2>/dev/null; killall Dock
-```
-
-**Auto-updates don't apply to the clone** — Claude's built-in updater only patches the original `/Applications/Claude.app`. Re-run the script with `--update` after each Claude release:
+Claude's updater doesn't maintain the clone. After each Claude release, quit the clone and run:
 
 ```bash
 ./claude-clone.sh --name "Claude Work" --update
 ```
 
-**Login lands in the wrong window** — Claude authenticates via `claude://` deep links. With two instances open, macOS can route the login callback to whichever app registered last. Fix: fully quit the other Claude (`Cmd+Q`) while signing in to a fresh install.
+This replaces the clone with a fresh copy of the source app. Your login and data live outside the app, so they stay.
 
-**Wrapper and the update cycle** — `--update` removes the old app and re-copies. This destroys the wrapper. The script recreates it automatically on every run, so this is handled for you.
+- A custom icon is kept unless you pass `--icon`.
+- Other options are not remembered. If you created the clone with `--data-dir`, `--source` or `--no-wrap`, pass them again.
 
----
+## Icons
 
-## FAQ
-
-**Can I run more than two accounts?**
-Yes — run the script again with a different `--name` for each additional account.
-
-**Does it work on Apple Silicon (M1/M2/M3/M4)?**
-Yes. Ad-hoc re-signing (`codesign --sign -`) works on both Apple Silicon and Intel.
-
-**Will this break after a Claude Desktop update?**
-The cloned app does not auto-update. Re-run `./claude-clone.sh --name "Claude Work" --update` after each Claude update.
-
-**Is this against Anthropic's terms of service?**
-This tool edits a copy of your own locally installed software. It does not modify the original app and does not redistribute any Anthropic software. It is a personal-use convenience tool.
-
-**What about Claude Code (CLI) — does this work for the terminal too?**
-Yes — use `--cli alias` to add a shell alias pointing to its own `CLAUDE_CONFIG_DIR`. Each alias gets isolated auth tokens, memory, and settings.
-
----
-
-## Manual steps (without the script)
-
-If you prefer to do it by hand, the blog post walks through every step:
-<https://melkon.tech/blog/two-claude-accounts-mac>
-
-The short version:
+This repo includes a black version of the Claude icon:
 
 ```bash
-# 1. Copy
-cp -R "/Applications/Claude.app" "/Applications/Claude Work.app"
-plist="/Applications/Claude Work.app/Contents/Info.plist"
-
-# 2. Set identity
-/usr/libexec/PlistBuddy -c "Set :CFBundleName 'Claude Work'" "$plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Claude Work'" "$plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier 'com.anthropic.claude.work'" "$plist"
-
-# 3. Wrap executable
-exe="/Applications/Claude Work.app/Contents/MacOS/Claude"
-mv "$exe" "${exe}.real"
-printf '%s\n' '#!/bin/bash' \
-  'APP_DIR="$(cd "$(dirname "$0")" && pwd)"' \
-  'exec "$APP_DIR/Claude.real" --user-data-dir="$HOME/Library/Application Support/Claude-Work" "$@"' \
-  > "$exe"
-chmod +x "$exe"
-
-# 4. Sign + refresh
-codesign --force --deep --sign - "/Applications/Claude Work.app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-  -f "/Applications/Claude Work.app"
-killall Dock Finder
+./claude-clone.sh --name "Claude Work" --icon icons/Claude-Black.icns
 ```
 
----
+To use your own, pass the path to any `.icns` file. Add `--update` to change the icon of an existing clone.
 
-## Notes
+To make an `.icns` from a square PNG, ideally 1024×1024:
 
-This edits a **copy** of your own Claude install. It does not modify the original app, touch Anthropic's servers, or redistribute any Anthropic software. Personal-use convenience tool.
+```bash
+mkdir icon.iconset
+for s in 16 32 128 256 512; do
+  sips -z $s $s icon.png --out icon.iconset/icon_${s}x${s}.png
+  sips -z $((s*2)) $((s*2)) icon.png --out icon.iconset/icon_${s}x${s}@2x.png
+done
+iconutil -c icns icon.iconset -o my-icon.icns
+```
+
+## Options
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--name NAME` | none | Name of the new app. Required to create or update a clone |
+| `--icon PATH` | source app's icon | Custom `.icns` icon |
+| `--data-dir PATH` | `~/Library/Application Support/<Name>` | Where the clone keeps its login and data |
+| `--source PATH` | `/Applications/Claude.app` | App to copy |
+| `--update` | off | Replace an existing clone with a fresh copy |
+| `--no-wrap` | off | Don't embed the data directory in the app; print an `open` command that passes it instead |
+| `--cli ALIAS` | none | Add a Claude Code shell alias instead of cloning the app |
+| `--list` | | List clones in `/Applications` |
+| `--remove NAME` | none | Delete a clone, after a confirmation prompt. Its data directory is left in place |
+| `-h`, `--help` | | Show usage (see the known issue below) |
+
+Known issues:
+
+- `--help` fails with a `sed` error on macOS. The same text is in the comments at the top of the script.
+- `--remove` doesn't recognize the current original app as protected. `--remove "Claude"` would delete it if you confirm.
+- `--cli` always writes to `~/.bashrc`, which zsh, the macOS default shell, doesn't read. In zsh, add the alias yourself as shown below.
+
+## What the script does
+
+1. Copies the source app to `/Applications/<Name>.app`.
+2. Sets `CFBundleDisplayName` and a unique `CFBundleIdentifier`, so macOS treats the copy as a separate app with its own Dock slot and notifications.
+   `CFBundleName` stays as it is: Electron uses it to find `Claude Helper.app`, and changing it crashes the clone at launch. As a result, the menu bar shows "Claude" in every clone.
+3. Installs the custom icon, if there is one.
+4. Replaces the executable with a small wrapper that starts the original with `--user-data-dir`, so opening the app normally uses the right account.
+5. Re-signs the copy ad hoc from the inside out (frameworks, helper apps, loose binaries, then the app itself) and stops with an error if the result doesn't verify.
+6. Refreshes Launch Services and restarts the Dock and Finder.
+
+## Claude Code in the terminal
+
+Give each account its own config directory. In zsh:
+
+```bash
+echo "alias claude-work='CLAUDE_CONFIG_DIR=\$HOME/.claude-work claude'" >> ~/.zshrc
+source ~/.zshrc
+claude-work
+```
+
+Run `/login` the first time. Plain `claude` keeps using your existing account, and both can run at once. In bash, `./claude-clone.sh --cli claude-work` adds the same alias to `~/.bashrc`.
+
+To see which account is active, run `/status` inside Claude Code, or `claude-work auth status`.
+
+If `ANTHROPIC_API_KEY` is set in your shell, Claude Code may bill that key instead of your subscription. Check with:
+
+```bash
+echo "API key set? ${ANTHROPIC_API_KEY:+YES}"
+```
+
+If it prints `YES` and you want to use the subscription, run `unset ANTHROPIC_API_KEY`.
+
+## What is and isn't separate
+
+- **Desktop clones** each have their own login and app data. Claude Code sessions inside them still use the default `~/.claude` for settings, memory and hooks, so those are shared.
+- **Terminal aliases** each have their own login, settings, history, memory and MCP servers. They share the installed `claude` program.
+
+## Troubleshooting
+
+**The clone crashes at launch with "Unable to find helper app".** It was made before this fork's fix. Rerun with `--update`:
+
+```bash
+./claude-clone.sh --name "Claude Work" --update
+```
+
+**Sign-in opens the wrong app.** Both apps handle `claude://` login links, and macOS may pick either. Quit the other one (`Cmd+Q`) while you sign in.
+
+**The app won't open after you edited it.** Any change inside the bundle breaks its signature. Rerun with `--update` to rebuild and re-sign it.
+
+**The old icon still shows.** Run `killall Dock Finder`. If that doesn't help, log out and back in.
+
+**You want the stock icon back.** `--update` keeps the current icon, so remove the clone and create it again. Your data stays:
+
+```bash
+./claude-clone.sh --remove "Claude Work"
+./claude-clone.sh --name "Claude Work"
+```
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Built by [Melkon Hovhannisyan](https://melkon.tech).
+MIT, see [LICENSE](LICENSE). Original work by [Melkon Hovhannisyan](https://melkon.tech). This is an unofficial tool for personal use, and it does not redistribute the Claude app.
