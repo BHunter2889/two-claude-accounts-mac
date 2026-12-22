@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> A fork of [MelkonTech/two-claude-accounts-mac](https://github.com/MelkonTech/two-claude-accounts-mac) by [Melkon Hovhannisyan](https://melkon.tech), who wrote the original tool and a [full write-up](https://melkon.tech/blog/two-claude-accounts-mac). This fork fixes a crash at launch, keeps custom icons across updates, and adds a black icon.
+> A fork of [MelkonTech/two-claude-accounts-mac](https://github.com/MelkonTech/two-claude-accounts-mac) by [Melkon Hovhannisyan](https://melkon.tech), who wrote the original tool and a [full write-up](https://melkon.tech/blog/two-claude-accounts-mac). This fork fixes a crash at launch, keeps custom icons across updates, stops the script from deleting the original app, and adds a black icon.
 
 `claude-clone.sh` copies Claude Desktop into a second app with its own name, Dock icon, notifications and login. Both apps run at the same time, each signed in to a different account. The original app is not modified.
 
@@ -73,13 +73,9 @@ iconutil -c icns icon.iconset -o my-icon.icns
 | `--cli ALIAS` | none | Add a Claude Code shell alias instead of cloning the app |
 | `--list` | | List clones in `/Applications` |
 | `--remove NAME` | none | Delete a clone, after a confirmation prompt. Its data directory is left in place |
-| `-h`, `--help` | | Show usage (see the known issue below) |
+| `-h`, `--help` | | Show usage |
 
-Known issues:
-
-- `--help` fails with a `sed` error on macOS. The same text is in the comments at the top of the script.
-- `--remove` doesn't recognize the current original app as protected. `--remove "Claude"` would delete it if you confirm.
-- `--cli` always writes to `~/.bashrc`, which zsh, the macOS default shell, doesn't read. In zsh, add the alias yourself as shown below.
+`--update` and `--remove` only touch clones made by this script, never the original Claude or another app.
 
 ## What the script does
 
@@ -93,15 +89,13 @@ Known issues:
 
 ## Claude Code in the terminal
 
-Give each account its own config directory. In zsh:
+Give each account its own config directory. This adds a `claude-work` alias to your `~/.zshrc`, or `~/.bashrc` if your shell is bash:
 
 ```bash
-echo "alias claude-work='CLAUDE_CONFIG_DIR=\$HOME/.claude-work claude'" >> ~/.zshrc
-source ~/.zshrc
-claude-work
+./claude-clone.sh --cli claude-work
 ```
 
-Run `/login` the first time. Plain `claude` keeps using your existing account, and both can run at once. In bash, `./claude-clone.sh --cli claude-work` adds the same alias to `~/.bashrc`.
+Open a new terminal, run `claude-work`, then `/login`. Plain `claude` keeps using your existing account, and both can run at once.
 
 To see which account is active, run `/status` inside Claude Code, or `claude-work auth status`.
 

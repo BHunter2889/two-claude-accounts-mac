@@ -44,6 +44,13 @@ REMOVE_NAME=""
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 info() { printf '  → %s\n' "$*"; }
 ok()   { printf '  ✓ %s\n' "$*"; }
+# Clones made by this script have an id like com.anthropic.claude.<name>. The original
+# app's id has no dot there (com.anthropic.claudefordesktop), so it never matches.
+is_clone() {
+  local bid
+  bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)
+  [[ "$bid" == com.anthropic.claude.?* ]]
+}
 hr()   { printf '%s\n' "────────────────────────────────────────────────"; }
 
 # ── arg parsing ───────────────────────────────────────────────────────────────
@@ -59,7 +66,7 @@ while [[ $# -gt 0 ]]; do
     --list)      LIST_MODE=1;         shift   ;;
     --remove)    REMOVE_NAME="${2:-}";shift 2 ;;
     -h|--help)
-      grep '^#' "$0" | sed -n '/^# Usage/,/^# It edits/{ /^#/p }' | sed 's/^# \{0,2\}//'
+      sed -n '/^# Usage/,/^#   -h, --help/p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) die "unknown option: $1 (run with --help)" ;;
   esac
@@ -70,9 +77,7 @@ if [[ $LIST_MODE -eq 1 ]]; then
   found=0
   for app in /Applications/*.app; do
     [[ -f "$app/Contents/Info.plist" ]] || continue
-    bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
-           "$app/Contents/Info.plist" 2>/dev/null || true)
-    [[ "$bid" == com.anthropic.claude.* && "$bid" != "com.anthropic.claude" ]] || continue
+    is_clone "$app" || continue
     disp=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' \
            "$app/Contents/Info.plist" 2>/dev/null || basename "$app" .app)
     printf '  %s  [%s]\n' "$disp" "$app"
@@ -86,10 +91,7 @@ fi
 if [[ -n "$REMOVE_NAME" ]]; then
   target="/Applications/${REMOVE_NAME}.app"
   [[ -d "$target" ]] || die "app not found: $target"
-  bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
-         "$target/Contents/Info.plist" 2>/dev/null || true)
-  [[ "$bid" != "com.anthropic.claude" ]] \
-    || die "that looks like the original Claude.app — aborting to be safe"
+  is_clone "$target" || die "$target is not a clone made by this script, so it won't be removed"
   printf 'Remove "%s" (%s)? [y/N] ' "$REMOVE_NAME" "$target"
   read -r ans
   [[ "$ans" =~ ^[Yy] ]] || { echo "Cancelled."; exit 0; }
@@ -103,8 +105,12 @@ fi
 
 # ── --cli: add a CLAUDE_CONFIG_DIR shell alias (no app cloning) ───────────────
 if [[ -n "$CLI_ALIAS" ]]; then
-  rc="$HOME/.zshrc"
-  [[ -n "${BASH_VERSION:-}" ]] && rc="$HOME/.bashrc"
+  # Go by the login shell: this script always runs in bash, so BASH_VERSION says nothing.
+  case "$(basename "${SHELL:-zsh}")" in
+    zsh)  rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash) rc="$HOME/.bashrc" ;;
+    *)    die "--cli supports zsh and bash, but your shell is $SHELL" ;;
+  esac
   config_dir="\$HOME/.${CLI_ALIAS}"
   line="alias ${CLI_ALIAS}='CLAUDE_CONFIG_DIR=${config_dir} claude'"
   if grep -qF "alias ${CLI_ALIAS}=" "$rc" 2>/dev/null; then
@@ -140,6 +146,7 @@ echo ""
 
 # ── 1. Duplicate (or refresh) the app bundle ──────────────────────────────────
 if [[ $UPDATE -eq 1 && -d "$TARGET_APP" ]]; then
+  is_clone "$TARGET_APP" || die "$TARGET_APP is not a clone made by this script, so it won't be replaced"
   # Keep a custom icon across updates: if no --icon was given and the old copy's
   # icon differs from the source app's, save it and re-apply it in step 3.
   if [[ -z "$ICON" ]]; then
