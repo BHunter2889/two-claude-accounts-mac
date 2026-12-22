@@ -153,7 +153,9 @@ ok "Copied"
 # Without a unique CFBundleIdentifier, macOS merges both apps into one Dock slot
 # and routes notifications to whichever opened last.
 info "Setting bundle identity"
-/usr/libexec/PlistBuddy -c "Set :CFBundleName '$NAME'" "$PLIST"
+# Leave CFBundleName alone: Electron finds its helper as "<CFBundleName> Helper.app"
+# in Contents/Frameworks, so renaming it crashes at launch ("Unable to find helper app").
+# CFBundleDisplayName (Dock, Finder, Spotlight) and the bundle id carry the new identity.
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName '$NAME'" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string '$NAME'" "$PLIST"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier '$BUNDLE_ID'" "$PLIST"
