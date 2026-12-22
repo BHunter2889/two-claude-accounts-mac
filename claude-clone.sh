@@ -140,6 +140,19 @@ echo ""
 
 # ── 1. Duplicate (or refresh) the app bundle ──────────────────────────────────
 if [[ $UPDATE -eq 1 && -d "$TARGET_APP" ]]; then
+  # Keep a custom icon across updates: if no --icon was given and the old copy's
+  # icon differs from the source app's, save it and re-apply it in step 3.
+  if [[ -z "$ICON" ]]; then
+    old_key=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST" 2>/dev/null || true)
+    old_key="${old_key%.icns}"
+    old_icon="$TARGET_APP/Contents/Resources/${old_key}.icns"
+    src_icon="$SOURCE_APP/Contents/Resources/${old_key}.icns"
+    if [[ -n "$old_key" && -f "$old_icon" ]] && ! cmp -s "$old_icon" "$src_icon"; then
+      ICON="$(mktemp -d)/kept-icon.icns"
+      cp "$old_icon" "$ICON"
+      info "Keeping the existing custom icon (pass --icon to change it)"
+    fi
+  fi
   info "Update mode: removing old copy"
   rm -rf "$TARGET_APP"
 elif [[ -d "$TARGET_APP" ]]; then
