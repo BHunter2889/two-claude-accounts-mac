@@ -133,6 +133,14 @@ If it prints `YES` and you want to use the subscription, run `unset ANTHROPIC_AP
 ./claude-clone.sh --name "Claude Work"
 ```
 
+## Tests
+
+```bash
+./tests/run.sh
+```
+
+This runs the script against a small fake Claude app in a temporary folder, so your real apps and shell config aren't touched. It doesn't launch the real Claude. GitHub runs the same tests on every push.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Original work by [Melkon Hovhannisyan](https://melkon.tech). This is an unofficial tool for personal use, and it does not redistribute the Claude app.
